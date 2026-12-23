@@ -56,8 +56,8 @@ What to do next:
       because there is no API key in settings.json anymore. Just run /login
       and you're done.)
 
-Verify (in a new terminal):
-  jq '{apiKeyHelper, env}' ~/.claude/settings.json
-  → apiKeyHelper should be null/absent
+Verify (in a new terminal; prints true/false, never the key):
+  jq 'has("apiKeyHelper"), (.env | (.ANTHROPIC_API_KEY != null))' ~/.claude/settings.json
+  → both false
 EOF
 fi

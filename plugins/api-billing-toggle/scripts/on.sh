@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Turn ON API-key billing in ~/.claude/settings.json by injecting the key
 # stored in macOS Keychain (service: claude-code-api-key, account: anthropic).
+# WARNING (retired tool): this writes the raw key into settings.json in plain
+# text. See README.md for the apiKeyHelper setting that does not.
 set -euo pipefail
 
 SETTINGS="$HOME/.claude/settings.json"
@@ -24,8 +26,8 @@ To store a key, run:
   security add-generic-password \\
     -s '$SERVICE' \\
     -a '$ACCOUNT' \\
-    -w 'sk-ant-api03-...' \\
-    -U
+    -U \\
+    -w
 
 Then run this script again. The settings.json was NOT modified.
 EOF
@@ -47,7 +49,10 @@ cat <<EOF
 What changed in ~/.claude/settings.json:
   • apiKeyHelper       → echo <your-key>
   • env.ANTHROPIC_API_KEY → <your-key>
-  (key pulled from macOS Keychain — never written to any other file)
+
+WARNING: your raw key is now stored in plain text in that file, twice.
+Run off.sh to remove it, and see the README for a setting that keeps the
+key in the Keychain only.
 
 What to do next:
   1. Quit Claude Code completely (Cmd-Q — closing the window is not enough)
@@ -55,7 +60,7 @@ What to do next:
   3. Future Claude Code sessions will bill against the API key (Console)
      instead of your Pro/Max subscription
 
-Verify (in a new terminal):
-  jq '{apiKeyHelper, env}' ~/.claude/settings.json
-  → both fields should be present and non-null
+Verify (in a new terminal; prints true/false, never the key):
+  jq 'has("apiKeyHelper"), (.env | (.ANTHROPIC_API_KEY != null))' ~/.claude/settings.json
+  → both true
 EOF
