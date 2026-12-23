@@ -1,6 +1,33 @@
 # api-billing-toggle
 
-Toggle Claude Code between Anthropic API-key billing (Console) and Pro/Max subscription — without ever putting your API key in plaintext.
+> [!WARNING]
+> **Retired. `on.sh` writes your raw API key into `~/.claude/settings.json`, twice.** This page used to say the key never touched disk in plain text. That was wrong.
+>
+> 1. If you ever turned billing on with this tool, run `off.sh` now. It removes both copies.
+> 2. **Rotate the key** at https://console.anthropic.com/settings/keys if that file was ever shared, synced, committed or backed up where others can read it.
+> 3. Rotate it too if you, or Claude, ran `jq '{apiKeyHelper, env}'` while billing was on. That command prints the key.
+
+**Use this instead.** Claude Code can ask the macOS Keychain for the key itself, so no file holds it.
+
+1. Store the key. With `-w` last, `security` asks for the key, so it stays out of your shell history.
+   ```bash
+   security add-generic-password -U -s 'claude-code-api-key' -a 'anthropic' -w
+   ```
+2. To bill the API, add this line to `~/.claude/settings.json`, and remove any `ANTHROPIC_API_KEY` from its `env` block:
+
+   ```json
+   {
+     "apiKeyHelper": "security find-generic-password -s 'claude-code-api-key' -a 'anthropic' -w"
+   }
+   ```
+
+3. To go back to your subscription, delete that line, then run `/login` if asked.
+
+`/status` in Claude Code shows which credential is in use. `/login` and `/logout` are built in. An `ANTHROPIC_API_KEY` in your shell takes priority over `apiKeyHelper`. Any program running as you can still ask the Keychain for the key; this keeps it out of files, not away from your own processes. See the [authentication docs](https://code.claude.com/docs/en/authentication) and the [`apiKeyHelper` reference](https://code.claude.com/docs/en/settings-reference#apikeyhelper).
+
+---
+
+Toggle Claude Code between Anthropic API-key billing (Console) and Pro/Max subscription. The key is kept in macOS Keychain, but turning billing on copies it into `settings.json` in plain text.
 
 [![GitHub release](https://img.shields.io/github/v/release/wan-huiyan/api-billing-toggle)](https://github.com/wan-huiyan/api-billing-toggle/releases)
 [![license](https://img.shields.io/github/license/wan-huiyan/api-billing-toggle)](LICENSE)
@@ -17,7 +44,7 @@ Claude Code reads two fields from `~/.claude/settings.json` to bill against an A
 
 The path of least resistance is to paste the key directly into both fields. That puts the key in plaintext on disk, in a file that's easy to grep, easy to leak, and frequently visible to AI agents reading their own config. If the key ever ends up in a git repo, a screenshot, or a model's context window, you have to rotate.
 
-The right fix is "store the key once in macOS Keychain, then flip a switch when you want to use it." That's this skill.
+The idea was to store the key once in macOS Keychain, then flip a switch when you want to use it. `on.sh` does not keep that promise: it reads the key from the Keychain and writes it straight back into both fields. Use the setting at the top of this page instead.
 
 ## Quick start
 
@@ -31,7 +58,7 @@ Claude: [runs off.sh, removes both fields]
         API-key billing: OFF. Restart Claude Code to take effect.
 ```
 
-Or use the slash commands directly: `/api-billing-on` and `/api-billing-off`.
+Or add the two [slash commands](#optional-slash-commands) below.
 
 ## Installation
 
@@ -42,12 +69,14 @@ Or use the slash commands directly: `/api-billing-on` and `/api-billing-off`.
 /plugin install api-billing-toggle@wan-huiyan-api-billing-toggle
 ```
 
-**Claude Code (git clone):**
+**Claude Code (copy install):**
 
 ```bash
-git clone https://github.com/wan-huiyan/api-billing-toggle.git \
-  ~/.claude/skills/api-billing-toggle
+git clone --depth 1 https://github.com/wan-huiyan/api-billing-toggle.git /tmp/api-billing-toggle
+mkdir -p ~/.claude/skills && cp -R /tmp/api-billing-toggle/plugins/api-billing-toggle ~/.claude/skills/api-billing-toggle
 ```
+
+The `~/.claude/skills/api-billing-toggle/...` paths on this page exist only with the copy install. With the plugin install the scripts sit inside the plugin's own folder, and the skill finds them there.
 
 ## One-time setup
 
@@ -57,8 +86,8 @@ Store your Anthropic API key in macOS Keychain:
 security add-generic-password \
   -s 'claude-code-api-key' \
   -a 'anthropic' \
-  -w 'sk-ant-api03-...' \
-  -U
+  -U \
+  -w
 ```
 
 The `-U` flag updates an existing entry, so you can run this again any time you rotate the key. macOS will prompt for your login password the first time the on-script reads it; click "Always Allow" to skip future prompts.
@@ -72,7 +101,7 @@ The `-U` flag updates an existing entry, so you can run this again any time you 
 | `off.sh` strips both | `jq 'del(.apiKeyHelper) \| .env \|= del(.ANTHROPIC_API_KEY)'` (also removes `env` if it becomes empty) |
 | Claude Code restart | The settings change applies on next launch |
 
-The key is never written to a regular file. It lives in Keychain (encrypted, gated by your login password) and only touches `settings.json` when you flip on, never when off.
+While billing is on, the raw key sits in `~/.claude/settings.json` in two places. It stays there until you run `off.sh`. `tests/test_scripts.sh` checks both facts with a made-up key.
 
 ## Optional: slash commands
 
@@ -136,9 +165,8 @@ If the 401 appears unexpectedly (e.g. after rotating your Anthropic API key in t
 # then /login inside Claude Code
 
 # Stay on API billing with the new key:
-security add-generic-password -s 'claude-code-api-key' -a 'anthropic' \
-  -w 'sk-ant-api03-NEW-KEY-HERE' -U
-~/.claude/skills/api-billing-toggle/scripts/on.sh
+security add-generic-password -U -s 'claude-code-api-key' -a 'anthropic' -w
+# then use the apiKeyHelper setting at the top of this page
 ```
 
 ### Restarted Claude Code, still seeing the old billing mode
@@ -158,8 +186,8 @@ The on script's first run on a new machine will print this. Store the key as sho
 ## Limitations
 
 - macOS only. Linux/Windows users would need to adapt to `pass`, `secret-tool`, or DPAPI.
-- The `apiKeyHelper` field stores the key as `echo <key>`, which means a memory dump of Claude Code while running could expose the key. This is the same exposure as the official setup — Keychain protects the at-rest copy, not the running process.
-- Restart required after toggling. The settings change is read at launch, not live.
+- `on.sh` stores the key in plain text in `settings.json`, as `apiKeyHelper: "echo <key>"` and as `env.ANTHROPIC_API_KEY`. The official `apiKeyHelper` setting does not need this: the helper can read the Keychain when Claude Code asks.
+- Current Claude Code [reloads most settings edits](https://code.claude.com/docs/en/settings#when-edits-take-effect), including `apiKeyHelper`, without a restart. If `/status` still shows the old credential, restart.
 - Doesn't manage multiple keys. The Keychain entry is single-keyed. If you have multiple Anthropic accounts, change the `SERVICE` constant in the scripts.
 
 ## Why this design
@@ -171,7 +199,7 @@ The on script's first run on a new machine will print this. Store the key as sho
 | 1Password CLI | Heavier dependency; overkill for one key |
 | Just leave it in settings.json | The default. Easy to leak via screenshots, copy-paste, or AI context windows |
 
-macOS Keychain is the cheapest way to get encryption-at-rest with no extra dependencies.
+macOS Keychain is the cheapest way to get encryption-at-rest with no extra dependencies. The `apiKeyHelper` setting at the top of this page keeps that benefit. `on.sh` loses it.
 
 ## Security notes
 
@@ -181,6 +209,7 @@ macOS Keychain is the cheapest way to get encryption-at-rest with no extra depen
 
 ## Version history
 
+- **v1.0.3** (2026-12-23) — Retired. Warning added: `on.sh` writes the raw key into `settings.json`. Corrected the claim that it never did, and the verify commands that printed the key. Fixed the copy-install line.
 - **v1.0.2** (2026-04-27) — Corrected the framing of the post-`off.sh` 401: it's the expected next step (Claude Code asking for `/login`), not an error. Updated `off.sh` output and README troubleshooting to make this clear. Tested with real-world walkthrough.
 - **v1.0.1** (2026-04-27) — Friendlier script output: explicit confirmation, list of what changed, next-step instructions, and 401 troubleshooting tip in `off.sh` for already-off case. Added Troubleshooting section to README covering the common "401 after key rotation" scenario.
 - **v1.0.0** (2026-04-27) — Initial release. on/off scripts, SKILL.md with natural-language triggers, slash command templates.
